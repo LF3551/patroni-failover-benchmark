@@ -1,0 +1,103 @@
+services:
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.17
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcd0
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd:2380
+      - --initial-cluster=etcd0=http://etcd:2380
+      - --initial-cluster-token=patroni-bench
+      - --initial-cluster-state=new
+
+  pg1:
+    build:
+      context: .
+      dockerfile: Dockerfile.patroni
+    hostname: pg1
+    depends_on: [etcd]
+    environment:
+      NODE_NAME: pg1
+      ETCD_HOST: etcd:2379
+
+  pg2:
+    build:
+      context: .
+      dockerfile: Dockerfile.patroni
+    hostname: pg2
+    depends_on: [etcd]
+    environment:
+      NODE_NAME: pg2
+      ETCD_HOST: etcd:2379
+
+  pg3:
+    build:
+      context: .
+      dockerfile: Dockerfile.patroni
+    hostname: pg3
+    depends_on: [etcd]
+    environment:
+      NODE_NAME: pg3
+      ETCD_HOST: etcd:2379
+
+  bouncer1:
+    image: edoburu/pgbouncer:latest
+    network_mode: "service:pg1"
+    depends_on: [pg1]
+    environment:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: bench_password
+      LISTEN_PORT: 6432
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 400
+      DEFAULT_POOL_SIZE: 25
+      SERVER_LOGIN_RETRY: 1
+      AUTH_TYPE: md5
+
+  bouncer2:
+    image: edoburu/pgbouncer:latest
+    network_mode: "service:pg2"
+    depends_on: [pg2]
+    environment:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: bench_password
+      LISTEN_PORT: 6432
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 400
+      DEFAULT_POOL_SIZE: 25
+      SERVER_LOGIN_RETRY: 1
+      AUTH_TYPE: md5
+
+  bouncer3:
+    image: edoburu/pgbouncer:latest
+    network_mode: "service:pg3"
+    depends_on: [pg3]
+    environment:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: bench_password
+      LISTEN_PORT: 6432
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 400
+      DEFAULT_POOL_SIZE: 25
+      SERVER_LOGIN_RETRY: 1
+      AUTH_TYPE: md5
+
+  haproxy:
+    image: haproxy:3.0-alpine
+    depends_on: [bouncer1, bouncer2, bouncer3]
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - "15000:5000"
+      - "15001:5001"
+      - "15002:5002"
+      - "17000:7000"
